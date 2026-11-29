@@ -5500,6 +5500,97 @@ window.onload = function () {
     applyTranslations();
     requestAnimationFrame(gameLoop);
 };
+    <script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
+  import {
+    getFirestore,
+    doc,
+    getDoc,
+    setDoc,
+    serverTimestamp
+  } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyAMI_tEGsN-yaYaEuqh_qbWy69PDj7zrdo",
+    authDomain: "neon-runner-db8fd.firebaseapp.com",
+    projectId: "neon-runner-db8fd",
+    storageBucket: "neon-runner-db8fd.firebasestorage.app",
+    messagingSenderId: "729694145720",
+    appId: "1:729694145720:web:c433f728bef48e4e63b84d",
+    measurementId: "G-X8SQ0FSS49"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+
+  // Hash léger côté client pour ne pas stocker le mot de passe en clair
+  async function hashPassword(pseudo, password) {
+    const raw = `${pseudo.trim().toLowerCase()}::${password}`;
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
+    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  function userDocId(pseudo) {
+    return encodeURIComponent(pseudo.trim().toLowerCase());
+  }
+
+  window.NeonCloud = {
+    async registerAccount(pseudo, password, initialData) {
+      const cleanPseudo = pseudo.trim();
+      const ref = doc(db, "neon_runner_accounts", userDocId(cleanPseudo));
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        return { ok: false, reason: "exists" };
+      }
+      const passwordHash = await hashPassword(cleanPseudo, password);
+      const payload = {
+        pseudo: cleanPseudo,
+        passwordHash,
+        saveData: initialData || {},
+        updatedAt: serverTimestamp()
+      };
+      await setDoc(ref, payload);
+      return { ok: true, pseudo: cleanPseudo, saveData: payload.saveData };
+    },
+
+    async loginAccount(pseudo, password) {
+      const cleanPseudo = pseudo.trim();
+      const ref = doc(db, "neon_runner_accounts", userDocId(cleanPseudo));
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        return { ok: false, reason: "not_found" };
+      }
+      const data = snap.data();
+      const passwordHash = await hashPassword(cleanPseudo, password);
+      if (data.passwordHash !== passwordHash) {
+        return { ok: false, reason: "wrong_password" };
+      }
+      return {
+        ok: true,
+        pseudo: data.pseudo || cleanPseudo,
+        saveData: data.saveData || {}
+      };
+    },
+
+    async pullAccountData(pseudo) {
+      if (!pseudo) return null;
+      const ref = doc(db, "neon_runner_accounts", userDocId(pseudo));
+      const snap = await getDoc(ref);
+      return snap.exists() ? (snap.data().saveData || {}) : null;
+    },
+
+    async pushAccountData(pseudo, saveData) {
+      if (!pseudo) return false;
+      const ref = doc(db, "neon_runner_accounts", userDocId(pseudo));
+      await setDoc(ref, {
+        saveData,
+        updatedAt: serverTimestamp()
+      }, { merge: true });
+      return true;
+    }
+  };
+
+  window.dispatchEvent(new Event("neon-cloud-ready"));
 </script>
 </body>
 </html>
